@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BE-SOLVER</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root{
+      --bg:#09121a; --card:#0f2533; --muted:#9fb3c8; --accent:#1e90ff;
+    }
+    body{
+      background:linear-gradient(180deg,#071016,#0c1b28);
+      color:#e6f0f6;
+      font-family:Inter,Arial,sans-serif;
+      padding:24px; margin:0;
+    }
+    .container{
+      max-width:1100px;
+      margin:auto;
+      background:var(--card);
+      padding:20px;
+      border-radius:12px;
+      box-shadow:0 6px 30px rgba(2,10,20,0.6);
+    }
+    h1{ margin:0 0 12px 0; font-weight:600; }
+    .grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-bottom:12px; }
+    label{ display:block; font-size:13px; color:var(--muted); margin-bottom:6px; }
+    input, select{
+      width:100%; padding:8px 10px; border-radius:8px;
+      border:1px solid rgba(255,255,255,0.06);
+      background:#122934; color:#eaf6ff; font-size:14px;
+    }
+    button{
+      width:100%; padding:12px 14px; border-radius:10px;
+      border:none; background:linear-gradient(90deg,var(--accent),#4db0ff);
+      color:#001626; font-weight:700; cursor:pointer;
+    }
+    .cards{
+      display:grid; grid-template-columns:repeat(3,1fr); gap:16px;
+      margin:20px 0;
+    }
+    .card{
+      background:#122934; padding:16px; border-radius:10px;
+      box-shadow:0 0 10px rgba(0,0,0,0.25);
+    }
+    .card-title{ color:var(--muted); font-size:14px; }
+    .card-value{ font-size:22px; margin-top:6px; font-weight:700; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <h1>Bose–Einstein Macrostate Calculator</h1>
+  <p class="muted">Now with cards & multi-series entropy chart.</p>
+
+  <div class="grid">
+    <div><label>N</label><input id="N" type="number" value="5"></div>
+    <div><label>L</label><input id="L" type="number" value="6"></div>
+    <div><label>Etot</label><input id="Etot" type="number" value="12"></div>
+    <div><label>k</label><input id="kval" type="number" value="1"></div>
+    <div>
+      <label>Preset degenerasi</label>
+      <select id="preset">
+        <option value="custom">Custom</option>
+        <option value="ho3d">3D Harmonic</option>
+        <option value="hydrogen">Hydrogen-like</option>
+      </select>
+    </div>
+    <div>
+      <label>g per level</label>
+      <input id="gInput" type="text" value="1,1,1,1,1,1">
+    </div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:1fr 200px;gap:12px;">
+    <button id="generateBtn">Generate</button>
+    <button id="clearBtn" style="background:#ff7b7b;color:#001;">Clear</button>
+  </div>
+
+  <div class="cards">
+    <div class="card"><div class="card-title">Total Macrostates</div><div id="cardMacro" class="card-value">-</div></div>
+    <div class="card"><div class="card-title">Total W</div><div id="cardW" class="card-value">-</div></div>
+    <div class="card"><div class="card-title">Entropy Avg (S)</div><div id="cardS" class="card-value">-</div></div>
+  </div>
+
+  <h3>Macrostates</h3>
+  <table id="results" style="width:100%;border-collapse:collapse;margin-top:16px;font-size:13px;">
+    <thead><tr><th>#</th><th>n (per level)</th><th>E_total</th></tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <h3>Entropy Multi-Series Graph</h3>
+  <canvas id="chart" height="120"></canvas>
+</div>
+
+<script>
+function lnComb(n,k){ if(k<0||k>n) return -Infinity; if(k===0||k===n) return 0; k=Math.min(k,n-k); let s=0; for(let i=1;i<=k;i++){ s+=Math.log((n-k+i)/i);} return s; }
+function combBigInt(n,k){ if(k<0||k>n) return 0n; if(k===0||k===n) return 1n; k=Math.min(k,n-k); let a=1n,b=1n; for(let i=1;i<=k;i++){ a*=BigInt(n-k+i); b*=BigInt(i);} return a/b; }
+function applyPreset(p,L){ if(p==='ho3d') return Array.from({length:L},(_,i)=>(i+1)*(i+2)/2).join(','); if(p==='hydrogen') return Array.from({length:L},(_,i)=>2*(i+1)**2).join(','); return null; }
+preset.addEventListener('change',()=>{ const p=preset.value; const Lval=parseInt(L.value)||6; const v=applyPreset(p,Lval); if(v) gInput.value=v; });
+L.addEventListener('change',()=>{ const p=preset.value; const Lval=parseInt(L.value)||6; if(p!=='custom'){ const v=applyPreset(p,Lval); if(v) gInput.value=v; } });
+function explore(L,N,E){ const res=[]; const occ=new Array(L+1).fill(0); function dfs(level,rN,rE){ if(level>L){ if(rN===0&&rE===0) res.push(occ.slice(1)); return;} const maxE=Math.floor(rE/level); const maxN=Math.min(rN,maxE); for(let n=0;n<=maxN;n++){ occ[level]=n; dfs(level+1,rN-n,rE-n*level);} occ[level]=0;} dfs(1,N,E); return res; }
+let chart=null;
+function drawChart(Slist,lnWlist,Wlist){ const ctx=document.getElementById('chart').getContext('2d'); if(chart) chart.destroy(); chart=new Chart(ctx,{ type:'line', data:{ labels:Slist.map((_,i)=>i+1), datasets:[ {label:'Entropy S', data:Slist, tension:0.25, pointRadius:3}, {label:'ln(W)', data:lnWlist, tension:0.25, pointRadius:3}, {label:'W (scaled)', data:Wlist, tension:0.25, pointRadius:3} ] }}); }
+generateBtn.addEventListener('click',()=>{
+  const Nval=parseInt(N.value)||0;
+  const Lval=parseInt(L.value)||1;
+  const EtotVal=parseInt(Etot.value)||0;
+  const k=parseFloat(kval.value)||1;
+  let g=gInput.value.split(',').map(x=>parseInt(x)||1);
+  if(g.length<Lval) while(g.length<Lval) g.push(1);
+  if(g.length>Lval) g=g.slice(0,Lval);
+  const macrostates=explore(Lval,Nval,EtotVal);
+  const tbody=document.querySelector('#results tbody'); tbody.innerHTML="";
+  if(macrostates.length===0){ cardMacro.textContent='0'; cardW.textContent='-'; cardS.textContent='-'; return; }
+  let totalW=0n; let Slist=[], lnWlist=[], Wscaled=[];
+  macrostates.forEach((occ,i)=>{
+    let lnW=0; let Wbig=1n;
+    for(let j=0;j<Lval;j++){ const ni=occ[j], gi=g[j]; lnW+=lnComb(ni+gi-1,ni); Wbig*=combBigInt(ni+gi-1,ni); }
+    const S=k*lnW;
+    Slist.push(S);
+    lnWlist.push(lnW);
+    Wscaled.push(Math.log(Number(Wbig))+1);
+    totalW+=Wbig;
+    const row=document.createElement('tr'); row.innerHTML=`<td>${i+1}</td><td>${occ.join(', ')}</td><td>${EtotVal}</td>`; tbody.appendChild(row);
+  });
+  cardMacro.textContent=macrostates.length;
+  cardW.textContent=totalW.toString();
+  cardS.textContent=(Slist.reduce((a,b)=>a+b,0)/Slist.length).toFixed(6);
+  drawChart(Slist,lnWlist,Wscaled);
+});
+clearBtn.addEventListener('click',()=>{
+  cardMacro.textContent='-'; cardW.textContent='-'; cardS.textContent='-';
+  document.querySelector('#results tbody').innerHTML="";
+  if(chart) chart.destroy();
+});
+</script>
+</body>
+</html>
